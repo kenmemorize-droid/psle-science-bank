@@ -392,6 +392,25 @@ view.addEventListener("change", guard(async (e) => {
   }
 }));
 
+// A picture that fails to load (a dropped connection, or a picture link that has expired after
+// two hours) is asked for again with a fresh link, up to three times per question.
+const retried = new Map();
+view.addEventListener("error", (e) => {
+  if (!(e.target instanceof HTMLImageElement) || !session || session.finished) return;
+  const q = current(), n = retried.get(q.id) || 0;
+  if (n >= 3 || q.reloading) return;
+  retried.set(q.id, n + 1);
+  q.reloading = true;
+  setTimeout(async () => {
+    try {
+      const [fresh] = await store.questions([q.id]);
+      if (fresh) q.images = fresh.images;
+    } catch (err) { console.error(err); }
+    q.reloading = false;
+    if (session && !session.finished && current() === q) showQuestion(true);
+  }, 800 * (n + 1));
+}, true);
+
 view.addEventListener("input", (e) => {
   if (e.target.dataset.typed != null && st) st.typed[+e.target.dataset.typed] = e.target.value;
 });
