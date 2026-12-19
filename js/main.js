@@ -11,6 +11,7 @@ const THEME_BATCH = 10;  // questions in a run started by tapping a theme
 const THEME_ORDER = ["Diversity", "Cycles", "Systems", "Interactions", "Energy"];   // corners of the pentagon, from the top, clockwise
 
 let store, user, index, intervals, topics, sources;
+let dailyGoal = L.DAILY_GOAL;   // answers a day needs for the streak; can be set per student
 let themes = [];         // the themes that have a corner on the pentagon
 let qInfo = new Map();   // question id -> {theme, marks}, for the theme stats
 let filters = null;      // practice set-up choices, kept while the page is open
@@ -69,7 +70,8 @@ async function showSignIn() {
 }
 
 async function loadBase() {
-  const [cat, idx, iv] = await Promise.all([store.catalog(), store.questionIndex(), store.intervals()]);
+  const [cat, idx, iv, goal] = await Promise.all([store.catalog(), store.questionIndex(), store.intervals(), store.dailyGoal().catch(() => null)]);
+  dailyGoal = goal || L.DAILY_GOAL;
   topics = new Map(cat.topics.map((t) => [t.id, t]));
   sources = new Map(cat.sources.map((s) => [s.id, s]));
   index = idx;
@@ -127,7 +129,7 @@ async function showHome() {
           <h2>Your science pentagon</h2>
           ${radarHtml(stats, { tap: true })}
         </div>
-        ${streakHtml(L.streak(attempts, now))}
+        ${streakHtml(L.streak(attempts, now, dailyGoal))}
       </div>
       <p class="sub" data-theme-note role="status">A side grows when you answer more questions in that theme and get them right. It looks at your last ${L.STAT_WINDOW} questions in the theme. Tap a theme to practise it.</p>
       <div class="themes">${stats.map((s) => `<button type="button" class="theme-btn" data-act="theme" data-theme="${esc(s.theme)}">
@@ -318,7 +320,7 @@ function showSummary() {
   const after = session.before.concat(done.map((d) => ({ question_id: d.q.id, marks_awarded: d.outcome.marks_awarded, answered_at: d.at })));
   const was = L.themeStats(session.before, qInfo, themes), is = L.themeStats(after, qInfo, themes);
   const moved = is.map((s, i) => ({ theme: s.theme, from: pct(was[i].value), to: pct(s.value) })).filter((m) => m.from !== m.to);
-  const now = Date.now(), s0 = L.streak(session.before, now), s1 = L.streak(after, now);
+  const now = Date.now(), s0 = L.streak(session.before, now, dailyGoal), s1 = L.streak(after, now, dailyGoal);
   let streakLine;
   if (s1.doneToday && !s0.doneToday) streakLine = `<span aria-hidden="true">🔥</span> Today is done. Your streak is now ${plural(s1.days, "day")}.${s1.freezes > s0.freezes ? " You earned a freeze." : ""}`;
   else if (s1.doneToday) streakLine = `<span aria-hidden="true">🔥</span> Your streak is ${plural(s1.days, "day")}.`;

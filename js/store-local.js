@@ -66,6 +66,7 @@ export async function createStore() {
     async queue() { return Object.values(read().queue); },
     async saveQueue(row) { const d = read(); d.queue[row.question_id] = row; write(d); },
     async intervals() { return [1, 3, 7]; },
+    async dailyGoal() { return null; },      // trial mode: the app's own default
     // Trial mode only: wipe this browser's trial answers.
     async reset() { localStorage.removeItem(KEY); },
   };

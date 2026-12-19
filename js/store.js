@@ -1,6 +1,6 @@
 // Picks the back end. Both hand the app the same functions:
 //   currentUser, signIn, signOut, catalog, questionIndex, questions(ids),
-//   attempts, addAttempt, queue, saveQueue, intervals
+//   attempts, addAttempt, queue, saveQueue, intervals, dailyGoal
 //
 // The back end is wrapped so that the app does not wait on the network more than it must
 // (each request to the database takes about half a second):
@@ -60,6 +60,8 @@ function withCache(inner) {
     catalog: () => remembered("catalog", () => inner.catalog()),
     questionIndex: () => remembered("index", () => inner.questionIndex()),
     intervals: () => remembered("intervals", () => inner.intervals()),
+    // wrapped in an object so that "nothing set" (null) is remembered too, instead of asked for each time
+    dailyGoal: () => remembered("dailyGoal", () => inner.dailyGoal().then((goal) => ({ goal }))).then((r) => (r ? r.goal : null)),
 
     attempts() {
       if (!attempts) attempts = inner.attempts().catch((e) => { attempts = null; throw e; });

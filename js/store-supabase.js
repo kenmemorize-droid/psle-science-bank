@@ -112,5 +112,13 @@ export async function createStore(config) {
       const row = check(await sb.from("app_config").select("value").eq("key", "review_intervals_days").maybeSingle());
       return row && Array.isArray(row.value) && row.value.length ? row.value : [1, 3, 7];
     },
+    // Answers a day needs for the streak. app_config "daily_goal" is {default, students: {profile id: goal}},
+    // set with tools/students.py goal. null when nothing is set: the app then uses its own default.
+    async dailyGoal() {
+      const row = check(await sb.from("app_config").select("value").eq("key", "daily_goal").maybeSingle());
+      const v = (row && row.value) || {};
+      const g = v.students && me && v.students[me.id] != null ? v.students[me.id] : v.default;
+      return Number.isInteger(g) && g >= 1 && g <= 1000 ? g : null;
+    },
   };
 }
