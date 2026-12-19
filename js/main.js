@@ -30,9 +30,20 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function paint(html, keepScroll) {
   const y = window.scrollY;
-  view.innerHTML = html;
+  view.innerHTML = (isAdmin() ? adminTabs() : "") + html;
   window.scrollTo(0, keepScroll ? y : 0);
 }
+
+// An admin has two sides: their own practice (the same app a student has) and the students.
+const ADMIN_TAB_KEY = "psle-admin-tab";
+const isAdminHash = (h) => /^#(students|student\/|sq\/)/.test(h || "");
+function adminTabs() {
+  const onStudents = isAdminHash(location.hash);
+  const tab = (href, label, on) => `<a href="${href}" class="${on ? "on" : ""}"${on ? ' aria-current="page"' : ""}>${label}</a>`;
+  return `<nav class="tabs" aria-label="Choose a side">${tab("#home", "My practice", !onStudents)}${tab("#students", "Students", onStudents)}</nav>`;
+}
+function rememberTab(h) { try { localStorage.setItem(ADMIN_TAB_KEY, isAdminHash(h) ? "students" : "practice"); } catch { /* not kept */ } }
+function lastTab() { try { return localStorage.getItem(ADMIN_TAB_KEY); } catch { return null; } }
 function showError(e) {
   console.error(e);
   view.querySelectorAll(".alert").forEach((n) => n.remove());
@@ -353,8 +364,12 @@ function showSummary() {
 // ---- routing and events ------------------------------------------------------------------------
 const route = guard(async () => {
   if (!user) return showSignIn();
+  if (isAdmin() && !location.hash && lastTab() === "students") history.replaceState(null, "", "#students");
   const h = location.hash || "#home";
-  if (isAdmin()) { session = null; return admin.route(h); }
+  if (isAdmin()) {
+    rememberTab(h);
+    if (isAdminHash(h)) return admin.route(h);
+  }
   if (h === "#session") {
     if (!session) return go("#home");
     return session.finished ? showSummary() : showQuestion(false);
@@ -429,8 +444,8 @@ view.addEventListener("click", guard(async (e) => {
     if (act && act.dataset.act.startsWith("admin-")) {
       act.disabled = true;
       try { await admin.click(act); } finally { if (act.isConnected) act.disabled = false; }
+      return;
     }
-    return;
   }
   if (session && st && !st.saved && !session.finished) {
     const q = current();
@@ -478,7 +493,7 @@ who.addEventListener("click", guard(async (e) => {
 
 guard(async () => {
   store = await makeStore(window.APP_CONFIG || {});
-  admin = createAdmin({ store, paint, go, base: () => ({ index, themes, qInfo, sourceName, topicName }) });
+  admin = createAdmin({ store, paint, go, base: () => ({ index, themes, qInfo, sourceName, topicName, intervals }) });
   user = await store.currentUser();
   if (user) await loadBase();
   await route();

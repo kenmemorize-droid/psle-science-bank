@@ -126,8 +126,8 @@ export async function createStore(config) {
     async adminData() {
       const [students, attempts, queue] = await Promise.all([
         all(() => sb.from("profiles").select("id, name, level").eq("role", "student").order("name").order("id")),
-        all(() => sb.from("attempts").select("student_id, question_id, result, mode, marks_awarded, answered_at").order("id")),
-        all(() => sb.from("review_queue").select("student_id, question_id, status, due_at").order("student_id").order("question_id")),
+        all(() => sb.from("attempts").select("student_id, question_id, result, mode, marks_awarded, selected_option, keywords_hit, answered_at").order("id")),
+        all(() => sb.from("review_queue").select("student_id, question_id, status, due_at, interval_step").order("student_id").order("question_id")),
       ]);
       return { students, attempts, queue };
     },

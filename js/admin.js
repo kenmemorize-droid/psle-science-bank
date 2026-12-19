@@ -5,7 +5,7 @@
 // Everything is read with the admin's own sign-in; the database's rules let only an admin
 // read other students' answers and change app_config.
 import * as L from "./logic.js";
-import { radarHtml, pct, esc, fmt } from "./render.js";
+import { radarHtml, questionHtml, pct, esc, fmt } from "./render.js";
 
 const ACTIVITY_DAYS = 28;
 const HISTORY_PAGE = 30;
@@ -22,6 +22,8 @@ export function createAdmin(ctx) {
   let goals = {};         // app_config daily_goal: {default, students: {id: goal}}
   let byStudent = new Map();
   let shown = HISTORY_PAGE;
+  let wrongOnly = false;  // Recent answers: only wrong and partly right ones
+  let current = null;     // the student whose page is open, so that paging and the filter reset for the next one
 
   const defaultGoal = () => (validGoal(goals.default) ? goals.default : L.DAILY_GOAL);
   const goalFor = (id) => { const g = goals.students && goals.students[id]; return validGoal(g) ? g : defaultGoal(); };
@@ -45,7 +47,7 @@ export function createAdmin(ctx) {
       const b = byStudent.get(s.id), sk = L.streak(b.attempts, now, goalFor(s.id));
       const last = b.attempts.length ? Date.parse(b.attempts[b.attempts.length - 1].answered_at) : null;
       const lastText = !last ? "Never" : dayStart(last) === today ? `Today, ${timeText(last)}` : dateText(last);
-      return `<li><a class="srow" href="#student/${encodeURIComponent(s.id)}">
+      return `<li><a class="srow" href="#student/${encodeURIComponent(s.id)}" aria-label="${esc(s.name)}">
         <span class="s-name">${esc(s.name)}<small>${esc(s.level || "No level")}</small></span>
         <span class="s-cell"><small>Today</small><b class="${sk.doneToday ? "ok" : ""}">${Math.min(sk.today, 9999)} / ${sk.goal}</b></span>
         <span class="s-cell"><small>Streak</small><b>${sk.days} ${sk.days === 1 ? "day" : "days"}</b></span>
@@ -73,7 +75,8 @@ export function createAdmin(ctx) {
   async function showStudent(id, keepScroll) {
     if (!data || !byStudent.has(id)) await load();
     const s = data.students.find((x) => x.id === id);
-    if (!s) return ctx.go("#home");
+    if (!s) return ctx.go("#students");
+    if (current !== id) { current = id; shown = HISTORY_PAGE; wrongOnly = false; }
     const { index, themes, qInfo, sourceName, topicName } = ctx.base();
     const byId = new Map(index.map((r) => [r.id, r]));
     const b = byStudent.get(id), at = b.attempts, now = Date.now();
@@ -127,12 +130,21 @@ export function createAdmin(ctx) {
     const topicRows = [...topicsAgg.values()].map((t) => ({ ...t, p: t.got / t.out }))
       .sort((x, y) => (x.n < FEW) - (y.n < FEW) || x.p - y.p || y.n - x.n);
 
+    // review list: questions waiting to come back, soonest first
+    const waiting = b.queue.filter((r) => r.status === "due").sort((x, y) => (x.due_at < y.due_at ? -1 : 1));
+    const checks = (ctx.base().intervals || [1, 3, 7]).length;
+    const qLink = (qid) => `#sq/${encodeURIComponent(id)}/${encodeURIComponent(qid)}`;
+    const qText = (q, qid) => (q ? `${esc(sourceName(q.source_id))} · Q${esc(q.q_number ?? "?")}` : `Question ${esc(qid)} (no longer in the bank)`);
+    const todayStart = dayStart(now);
+    const dueText = (r) => { const t = Date.parse(r.due_at); return t <= now ? '<span class="due-now">Due now</span>' : dayStart(t) === todayStart + 86400000 ? "Tomorrow" : dateText(t, { weekday: "short", day: "numeric", month: "short" }); };
+
     // recent answers
-    const recent = at.slice(-shown).reverse();
+    const pool = wrongOnly ? at.filter((a) => a.result !== "correct") : at;
+    const recent = pool.slice(-shown).reverse();
     const label = { correct: "Correct", partial: "Partly", wrong: "Wrong" };
     const modeName = { practice: "Practice", review: "Review", test: "Test" };
 
-    ctx.paint(`<p><a class="back" href="#home">← All students</a></p>
+    ctx.paint(`<p><a class="back" href="#students">← All students</a></p>
       <h1>${esc(s.name)} <span class="h-sub">${esc(s.level || "No level")}</span></h1>
 
       <section class="card">
@@ -186,16 +198,70 @@ export function createAdmin(ctx) {
         </tbody></table></div>` : '<p class="sub">No answers yet.</p>'}
       </section>
 
-      <section class="card">
+      <section class="card" id="review-list">
+        <h2>Review list</h2>
+        ${waiting.length ? `<p class="sub">${plural(waiting.length, "question")} waiting to come back to ${esc(s.name)}, soonest first. Tap one to see it with ${esc(s.name)}'s answer.</p>
+        <ul class="results">${waiting.slice(0, 200).map((r) => {
+          const q = byId.get(r.question_id);
+          return `<li class="linked"><a class="rlink" href="${qLink(r.question_id)}"><span class="badge partial" title="Each question comes back for ${checks} checks before it is mastered">Check ${Math.min((Number(r.interval_step) || 0) + 1, checks)} of ${checks}</span>
+            <span>${qText(q, r.question_id)}<small class="r-meta">${q ? esc(topicName(q.primary_topic_id)) : ""}</small></span>
+            <span class="marks">${dueText(r)}</span></a></li>`;
+        }).join("")}</ul>
+        ${waiting.length > 200 ? `<p class="sub">The first 200 are shown.</p>` : ""}` : `<p class="sub">Nothing on ${esc(s.name)}'s review list.</p>`}
+      </section>
+
+      <section class="card" id="recent">
         <h2>Recent answers</h2>
+        <div class="seg-filter" role="group" aria-label="Which answers"><button type="button" data-act="admin-filter" data-id="${esc(id)}" data-wrong="0" aria-pressed="${!wrongOnly}">All</button><button type="button" data-act="admin-filter" data-id="${esc(id)}" data-wrong="1" aria-pressed="${wrongOnly}">Wrong and partly right</button></div>
         ${recent.length ? `<ul class="results">${recent.map((a) => {
           const q = byId.get(a.question_id), t = Date.parse(a.answered_at);
-          return `<li><span class="badge ${a.result}">${label[a.result] || esc(a.result)}</span>
-            <span>${q ? `${esc(sourceName(q.source_id))} · Q${esc(q.q_number ?? "?")}` : `Question ${esc(a.question_id)} (no longer in the bank)`}<small class="r-meta">${dateText(t, { day: "numeric", month: "short" })} ${timeText(t)} · ${modeName[a.mode] || esc(a.mode)}${q ? ` · ${esc(topicName(q.primary_topic_id))}` : ""}</small></span>
-            <span class="marks">${fmt(Number(a.marks_awarded) || 0)} / ${q ? fmt(q.marks) : "?"}</span></li>`;
+          const body = `<span class="badge ${a.result}">${label[a.result] || esc(a.result)}</span>
+            <span>${qText(q, a.question_id)}<small class="r-meta">${dateText(t, { day: "numeric", month: "short" })} ${timeText(t)} · ${modeName[a.mode] || esc(a.mode)}${q ? ` · ${esc(topicName(q.primary_topic_id))}` : ""}</small></span>
+            <span class="marks">${fmt(Number(a.marks_awarded) || 0)} / ${q ? fmt(q.marks) : "?"}</span>`;
+          return q ? `<li class="linked"><a class="rlink" href="${qLink(a.question_id)}">${body}</a></li>` : `<li>${body}</li>`;
         }).join("")}</ul>
-        ${at.length > shown ? `<div class="row"><button type="button" class="btn" data-act="admin-more" data-id="${esc(id)}">Show ${Math.min(HISTORY_PAGE, at.length - shown)} more</button><span class="sub">${shown} of ${at.length} shown</span></div>` : ""}` : '<p class="sub">No answers yet.</p>'}
+        ${pool.length > shown ? `<div class="row"><button type="button" class="btn" data-act="admin-more" data-id="${esc(id)}">Show ${Math.min(HISTORY_PAGE, pool.length - shown)} more</button><span class="sub">${shown} of ${pool.length} shown</span></div>` : ""}`
+        : `<p class="sub">${wrongOnly ? "No wrong or partly right answers." : "No answers yet."}</p>`}
       </section>`, keepScroll);
+  }
+
+  // ---- one question, with a student's answer ----------------------------------------------------
+  async function showQuestion(id, qid) {
+    if (!data || !byStudent.has(id)) await load();
+    const s = data.students.find((x) => x.id === id);
+    if (!s) return ctx.go("#students");
+    const back = `<p><a class="back" href="#student/${encodeURIComponent(id)}">← ${esc(s.name)}</a></p>`;
+    ctx.paint(`${back}<p class="sub">Loading the question…</p>`);
+    const { index, sourceName, topicName } = ctx.base();
+    // the link carries the id as text; the database's ids are numbers, the trial bank's are text
+    const known = index.find((r) => String(r.id) === qid);
+    const [q] = known ? await ctx.store.questions([known.id]) : [];
+    if (!q) return ctx.paint(`${back}<section class="card"><p>This question is no longer in the bank.</p></section>`);
+    const same = (x) => String(x) === String(q.id);
+    const mine = byStudent.get(id).attempts.filter((a) => same(a.question_id));
+    const last = mine[mine.length - 1];
+    const row = byStudent.get(id).queue.find((r) => same(r.question_id));
+    const label = { correct: "Correct", partial: "Partly right", wrong: "Wrong" };
+    const modeName = { practice: "practice", review: "review", test: "a test" };
+    let line = `${esc(s.name)} has not answered this question.`;
+    if (last) {
+      const t = Date.parse(last.answered_at);
+      line = `<span class="badge ${last.result}">${label[last.result] || esc(last.result)}</span> ${esc(s.name)}'s latest answer, on ${dateText(t, { weekday: "short", day: "numeric", month: "short" })} at ${timeText(t)} in ${modeName[last.mode] || esc(last.mode)}: ${fmt(Number(last.marks_awarded) || 0)} out of ${fmt(q.marks)}.`;
+      if (q.section === "mcq" && last.selected_option == null) line += " Which option was picked was not recorded.";
+      if (q.section !== "mcq" && !last.keywords_hit) line += ` ${esc(s.name)} marked it with Got it / Partly / Missed, so there are no key words to show.`;
+      if (mine.length > 1) line += ` Answered ${plural(mine.length, "time")} in all.`;
+    }
+    const queueLine = !row ? "" : row.status === "mastered" ? `Mastered: it has left the review list.`
+      : Date.parse(row.due_at) <= Date.now() ? `On the review list and due now.` : `On the review list; it comes back on ${dateText(Date.parse(row.due_at), { weekday: "long", day: "numeric", month: "short" })}.`;
+    // the question as the student saw it after answering, without the answer boxes or marking buttons
+    const st = {
+      selected: last && last.selected_option != null ? Number(last.selected_option) : null,
+      revealed: true, choices: [], typed: [], kwMode: [], saved: { view: true },
+      view: { name: s.name, whose: `${s.name}'s`, hits: last ? last.keywords_hit : null },
+    };
+    ctx.paint(`${back}
+      <section class="card answer-line"><p>${line}</p>${queueLine ? `<p class="sub">${queueLine}</p>` : ""}</section>
+      ${questionHtml(q, st, { source: sourceName(q.source_id), topic: topicName(q.primary_topic_id) })}`);
   }
 
   // Bars of answers per day, with the goal as a dashed line. Days that met the goal are filled.
@@ -238,9 +304,10 @@ export function createAdmin(ctx) {
 
   return {
     route(h, keepScroll) {
+      const qm = /^#sq\/([^/]+)\/([^/]+)$/.exec(h);
+      if (qm) return showQuestion(decodeURIComponent(qm[1]), decodeURIComponent(qm[2]));
       const m = /^#student\/(.+)$/.exec(h);
       if (m) return showStudent(decodeURIComponent(m[1]), keepScroll);
-      shown = HISTORY_PAGE;
       return showList();
     },
     async submit(form, data, el) {
@@ -260,6 +327,7 @@ export function createAdmin(ctx) {
     async click(act) {
       const a = act.dataset.act;
       if (a === "admin-more") { shown += HISTORY_PAGE; return showStudent(act.dataset.id, true); }
+      if (a === "admin-filter") { wrongOnly = act.dataset.wrong === "1"; shown = HISTORY_PAGE; return showStudent(act.dataset.id, true); }
       if (a === "admin-goal-clear") {
         await saveGoal(act.dataset.id, null);
         await showStudent(act.dataset.id, true);
@@ -267,6 +335,6 @@ export function createAdmin(ctx) {
         if (note) note.textContent = `Saved. ${note.textContent}`;
       }
     },
-    reset() { data = null; goals = {}; byStudent = new Map(); shown = HISTORY_PAGE; },
+    reset() { data = null; goals = {}; byStudent = new Map(); shown = HISTORY_PAGE; wrongOnly = false; current = null; },
   };
 }

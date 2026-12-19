@@ -35,7 +35,7 @@ const partLabel = (label) => `(${esc(label.replace(/^([a-z])\((.+)\)$/, "$1)($2"
 function mcqHtml(q, st) {
   const done = !!st.saved;
   const cls = (no) => [st.selected === no ? "picked" : "", done && no === q.correct_option ? "right" : "", done && st.selected === no && no !== q.correct_option ? "wrong" : ""].join(" ");
-  const tag = (no) => (done && no === q.correct_option ? '<span class="tag ok">Answer</span>' : done && st.selected === no ? '<span class="tag bad">Your choice</span>' : "");
+  const tag = (no) => (done && no === q.correct_option ? `<span class="tag ok">Answer${st.view && st.selected === no ? `, ${st.view.whose} choice` : ""}</span>` : done && st.selected === no ? `<span class="tag bad">${st.view ? st.view.whose : "Your"} choice</span>` : "");
   const o = q.options;
   if (o && !Array.isArray(o)) {
     const head = `<tr><th></th>${o.headers.map((h) => `<th>${inline(h)}</th>`).join("")}</tr>`;
@@ -60,11 +60,23 @@ function unitHtml(q, unit, i, st) {
     html += `<div class="unit-head"><span class="part-label">${partLabel(unit.label)}</span><span class="marks">[${fmt(unit.marks)}]</span></div>
       <div class="unit-text">${textWithImages(unit.text, stemImgs)}</div>`;
   }
-  html += `<label class="typed"><span>Your answer${unit.label != null ? " to " + partLabel(unit.label) : ""} (you may write it on paper instead)</span>
+  if (!st.view) {
+    html += `<label class="typed"><span>Your answer${unit.label != null ? " to " + partLabel(unit.label) : ""} (you may write it on paper instead)</span>
     <textarea rows="3" data-typed="${i}" ${done ? "readonly" : ""}>${esc(st.typed[i] || "")}</textarea></label>`;
+  }
   if (!st.revealed) return html + "</section>";
 
   html += `<div class="answer"><b>Suggested solution</b>${inline(unit.model_answer || "")}</div>${ansImgs.map(figure).join("")}`;
+  // read-only view of someone's answer (the admin panel): the key words they ticked, if they marked that way
+  if (st.view) {
+    const h = st.view.hits;
+    const hit = Array.isArray(h) ? (unit.label == null ? h : null) : h && typeof h === "object" ? h[unit.label] : null;
+    if (unit.keywords && Array.isArray(hit)) {
+      html += `<p class="kwseen-h">Key words ${esc(st.view.name)} ticked</p><ul class="kwseen">${unit.keywords.map((k) => hit.includes(k)
+        ? `<li><span class="y" aria-label="ticked">✓</span><span>${inline(k)}</span></li>` : `<li><span class="n" aria-label="not ticked">✗</span><span>${inline(k)}</span></li>`).join("")}</ul>`;
+    }
+    return html + "</section>";
+  }
   const choice = st.choices[i];
   const kw = unit.keywords;
   const useKw = kw && st.kwMode[i];
