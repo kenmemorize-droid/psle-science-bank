@@ -66,7 +66,7 @@ export async function createStore(config) {
     // remaining pages are then asked for all at once instead of one after another.
     async questionIndex() {
       const page = (from, opts) => sb.from("practice_questions")
-        .select("id, level, section, marks, source_id, primary_topic_id, secondary_topic_ids", opts).order("id").range(from, from + PAGE - 1);
+        .select("id, level, section, q_number, marks, source_id, primary_topic_id, secondary_topic_ids", opts).order("id").range(from, from + PAGE - 1);
       const first = await page(0, { count: "exact" });
       const rows = check(first);
       const total = first.count == null ? rows.length : first.count;
@@ -119,6 +119,24 @@ export async function createStore(config) {
       const v = (row && row.value) || {};
       const g = v.students && me && v.students[me.id] != null ? v.students[me.id] : v.default;
       return Number.isInteger(g) && g >= 1 && g <= 1000 ? g : null;
+    },
+
+    // ---- admin only. The database lets only an admin read other students' rows and change
+    // app_config (supabase/schema.sql); for a student these calls return nothing or fail.
+    async adminData() {
+      const [students, attempts, queue] = await Promise.all([
+        all(() => sb.from("profiles").select("id, name, level").eq("role", "student").order("name").order("id")),
+        all(() => sb.from("attempts").select("student_id, question_id, result, mode, marks_awarded, answered_at").order("id")),
+        all(() => sb.from("review_queue").select("student_id, question_id, status, due_at").order("student_id").order("question_id")),
+      ]);
+      return { students, attempts, queue };
+    },
+    async goals() {
+      const row = check(await sb.from("app_config").select("value").eq("key", "daily_goal").maybeSingle());
+      return (row && row.value) || {};
+    },
+    async saveGoals(value) {
+      check(await sb.from("app_config").upsert({ key: "daily_goal", value }, { onConflict: "key" }));
     },
   };
 }

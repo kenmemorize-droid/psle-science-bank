@@ -54,7 +54,7 @@ export async function createStore() {
       };
     },
     async questionIndex() {
-      return live.map((q) => ({ id: q.id, level: q.level, section: q.section, marks: q.marks, source_id: q.paper_id, primary_topic_id: q.primary_topic_id, secondary_topic_ids: q.secondary_topic_ids || [] }));
+      return live.map((q) => ({ id: q.id, level: q.level, section: q.section, q_number: q.q_number, marks: q.marks, source_id: q.paper_id, primary_topic_id: q.primary_topic_id, secondary_topic_ids: q.secondary_topic_ids || [] }));
     },
     async questions(ids) { return ids.map((id) => byId.get(id)).filter(Boolean).map(shape); },
     async attempts() { return read().attempts; },

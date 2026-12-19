@@ -3,6 +3,7 @@
 import * as L from "./logic.js";
 import { questionHtml, radarHtml, pct, esc, fmt } from "./render.js";
 import { makeStore } from "./store.js";
+import { createAdmin } from "./admin.js";
 
 const view = document.getElementById("view");
 const who = document.getElementById("who");
@@ -19,6 +20,8 @@ let lastTried = new Map();
 let session = null;      // {mode, qs, pos, done: [{q, outcome, queue}], queue: Map, finished}
 let st = null;           // state of the question on screen
 let saving = 0;          // answers still on their way to the database
+let admin = null;        // the admin panel, made once the store is ready
+const isAdmin = () => !!(user && user.role === "admin");
 
 const topicName = (id) => { const t = topics.get(id); return t ? t.topic + (t.sub_topic ? " — " + t.sub_topic : "") : "Unclassified"; };
 const sourceName = (id) => { const s = sources.get(id); return s ? `${s.level} · ${s.school} · ${s.paper_type} ${s.year || "past year"}` : ""; };
@@ -41,7 +44,7 @@ function go(hash) { if (location.hash === hash) route(); else location.hash = ha
 
 function renderWho() {
   who.innerHTML = user
-    ? `${store.mode === "trial" ? '<span class="pill">Trial mode</span>' : ""}<span class="name">${esc(user.name)}</span><button type="button" class="link" data-act="signout">Sign out</button>`
+    ? `${store.mode === "trial" ? '<span class="pill">Trial mode</span>' : ""}${isAdmin() ? '<span class="pill admin">Admin</span>' : ""}<span class="name">${esc(user.name)}</span><button type="button" class="link" data-act="signout">Sign out</button>`
     : "";
 }
 
@@ -351,6 +354,7 @@ function showSummary() {
 const route = guard(async () => {
   if (!user) return showSignIn();
   const h = location.hash || "#home";
+  if (isAdmin()) { session = null; return admin.route(h); }
   if (h === "#session") {
     if (!session) return go("#home");
     return session.finished ? showSummary() : showQuestion(false);
@@ -366,10 +370,11 @@ view.addEventListener("submit", guard(async (e) => {
   const form = e.target.dataset.form, data = Object.fromEntries(new FormData(e.target));
   const btn = e.target.querySelector('button[type="submit"]'), label = btn && btn.textContent;
   if (btn) { btn.disabled = true; btn.textContent = "Loading…"; }
-  try { await submit(form, data); }
+  try { await submit(form, data, e.target); }
   finally { if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = label; } }
 }));
-async function submit(form, data) {
+async function submit(form, data, el) {
+  if (form.startsWith("admin-")) { if (isAdmin()) await admin.submit(form, data, el); return; }
   if (form === "signin") {
     user = await store.signIn(data);
     await loadBase();
@@ -419,6 +424,14 @@ view.addEventListener("input", (e) => {
 
 view.addEventListener("click", guard(async (e) => {
   const t = e.target;
+  if (isAdmin()) {
+    const act = t.closest("[data-act]");
+    if (act && act.dataset.act.startsWith("admin-")) {
+      act.disabled = true;
+      try { await admin.click(act); } finally { if (act.isConnected) act.disabled = false; }
+    }
+    return;
+  }
   if (session && st && !st.saved && !session.finished) {
     const q = current();
     const opt = t.closest("[data-opt]");
@@ -458,12 +471,14 @@ who.addEventListener("click", guard(async (e) => {
   user = null;
   session = null;
   filters = null;
+  admin.reset();
   if (location.hash && location.hash !== "#home") history.replaceState(null, "", location.pathname);
   await showSignIn();
 }));
 
 guard(async () => {
   store = await makeStore(window.APP_CONFIG || {});
+  admin = createAdmin({ store, paint, go, base: () => ({ index, themes, qInfo, sourceName, topicName }) });
   user = await store.currentUser();
   if (user) await loadBase();
   await route();

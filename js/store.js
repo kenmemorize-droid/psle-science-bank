@@ -1,6 +1,7 @@
 // Picks the back end. Both hand the app the same functions:
 //   currentUser, signIn, signOut, catalog, questionIndex, questions(ids),
 //   attempts, addAttempt, queue, saveQueue, intervals, dailyGoal
+// and, for the admin account only (Supabase back end): adminData, goals, saveGoals
 //
 // The back end is wrapped so that the app does not wait on the network more than it must
 // (each request to the database takes about half a second):
@@ -14,7 +15,7 @@ export async function makeStore(config) {
   return withCache(await mod.createStore(config));
 }
 
-const BASE_KEY = "psle-base-v1";
+const BASE_KEY = "psle-base-v2";      // v2: the question list carries q_number
 const BASE_LIFE = 24 * 60 * 60 * 1000;
 
 function withCache(inner) {
